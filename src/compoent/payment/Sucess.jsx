@@ -248,6 +248,44 @@ function Sucess() {
     emailjs.init("Jv4HT7o1ji_gU5PJ0")
   }, [])
 
+  // Signature Stays booking alert → CallMeBot WhatsApp (both numbers registered with CallMeBot)
+  const SIGNATURE_WHATSAPP_RECIPIENTS = [
+    { phone: '916392058759', apikey: import.meta.env.VITE_CALLMEBOT_APIKEY_1 },
+    { phone: '919810240807', apikey: import.meta.env.VITE_CALLMEBOT_APIKEY_2 },
+  ]
+
+  const sendSignatureBookingWhatsApp = async (property, booking, userLocal, bookingIdValue) => {
+    const category = (property?.property_category || '').toLowerCase()
+    const name = (property?.property_name || property?.name || '').toLowerCase()
+    const isSignature = category.includes('signature') || name.includes('signature') || name.includes('ovika')
+    if (!isSignature) return
+
+    const nights = differenceInDays(new Date(booking.end_date), new Date(booking.start_date))
+    const stayType = nights >= 28 ? 'Monthly' : 'Nightly'
+
+    const message = `New Signature Stays Booking (${stayType})\n`
+      + `Property: ${property?.property_name || property?.name || 'N/A'}\n`
+      + `Guest: ${userLocal.username || booking.username || 'Guest'}\n`
+      + `Phone: ${booking.phone_number || 'N/A'}\n`
+      + `Email: ${userLocal.email || booking.email || 'N/A'}\n`
+      + `Check-in: ${format(new Date(booking.start_date), 'dd MMM yyyy')}\n`
+      + `Check-out: ${format(new Date(booking.end_date), 'dd MMM yyyy')}\n`
+      + `Amount Paid: Rs. ${Number(booking.total_price || 0).toFixed(2)}\n`
+      + `Booking ID: ${bookingIdValue || 'N/A'}`
+
+    for (const { phone, apikey } of SIGNATURE_WHATSAPP_RECIPIENTS) {
+      if (!apikey) {
+        console.warn('CallMeBot apikey missing for', phone, '— skipping WhatsApp alert. Add it to .env.')
+        continue
+      }
+      try {
+        await fetch(`https://api.callmebot.com/whatsapp.php?phone=${phone}&text=${encodeURIComponent(message)}&apikey=${apikey}`)
+      } catch (err) {
+        console.error('CallMeBot WhatsApp send failed for', phone, err)
+      }
+    }
+  }
+
   // ── LEADS PURCHASE INTERCEPT ──
   // PayU backend always redirects to /success, so we catch leads payments here
   // and forward to /leads-success where the invoice is generated.
@@ -314,6 +352,10 @@ function Sucess() {
 
       console.log('Email sent successfully:', response)
       setEmailSent(true)
+
+      // Notify the two support WhatsApp numbers if this is a Signature Stays booking
+      await sendSignatureBookingWhatsApp(property, booking, userLocal, bookingId)
+
       return true
     } catch (error) {
       console.error('Failed to send email:', error)
