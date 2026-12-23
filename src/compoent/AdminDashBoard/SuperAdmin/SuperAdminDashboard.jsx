@@ -49,9 +49,11 @@ const API_PROPERTIES = "https://www.domiva.in/api/ovika/properties";
 const API_PROPERTIES_UPLOAD = "https://www.domiva.in/api/ovika/properties/upload";
 const API_BOOKINGS = "https://www.domiva.in/api/booking-request";
 const API_USERS = "https://www.domiva.in/api/users-list";
+const API_PROPERTY_OWNERS = "https://www.domiva.in/api/admin/property-owners";
 const API_INVESTOR_REQUESTS = "https://domiva.in/api/admin/investor-deck-requests";
 const API_JOB_APPLICATIONS = "https://domiva.in/api/admin/job-applications";
 const ADMIN_API_HEADERS = { 'x-admin-key': import.meta.env.VITE_ADMIN_API_KEY };
+const PANEL_API_HEADERS = { 'x-panel-key': import.meta.env.VITE_PANEL_API_KEY };
 
 const SHARING_TYPES = ["Single Room", "Double Sharing", "Triple Sharing", "Four Sharing", "Dormitory"];
 const BEDROOM_TYPES = ["King Bed", "Queen Bed", "Single Bed", "Bunk Bed", "Twin Bed", "Other"];
@@ -692,18 +694,30 @@ export default function SuperAdminDashboard() {
   const fetchOwners = async () => {
     setOwnersLoading(true);
     try {
-      const [propRes, userRes] = await Promise.all([
-        axios.get(API_PROPERTIES),
-        axios.get(API_USERS, { validateStatus: false }),
-      ]);
+      const propRes = await axios.get(API_PROPERTIES);
       const propsArr = Array.isArray(propRes.data) ? propRes.data : (propRes.data?.data || []);
-      const usersArr = Array.isArray(userRes.data) ? userRes.data : (userRes.data?.data || []);
+
+      // Fetch all property-owner accounts (API caps at 100/page regardless of limit, so paginate)
+      const PAGE_SIZE = 100;
+      let page = 1;
+      let ownersData = [];
+      while (true) {
+        const res = await axios.get(API_PROPERTY_OWNERS, {
+          headers: PANEL_API_HEADERS,
+          params: { page, limit: PAGE_SIZE },
+          validateStatus: false,
+        });
+        const items = res.data?.items || [];
+        ownersData = ownersData.concat(items);
+        const total = res.data?.total || 0;
+        if (items.length === 0 || ownersData.length >= total) break;
+        page += 1;
+      }
 
       // Build owner_id → user map
       const userMap = {};
-      usersArr.forEach(u => {
-        const uid = u.id || u.user_id;
-        if (uid) userMap[uid] = u;
+      ownersData.forEach(u => {
+        if (u.id != null) userMap[u.id] = u;
       });
 
       // Monthly categories (property_category field)
@@ -713,8 +727,8 @@ export default function SuperAdminDashboard() {
       propsArr.forEach(p => {
         const oid = p.owner_id || 'unknown';
         const user = userMap[oid] || {};
-        const name  = user.full_name || user.name || user.username || user.email || `Owner #${oid}`;
-        const phone = user.phone || user.phone_number || user.mobile || '—';
+        const name  = user.username || user.email || `Owner #${oid}`;
+        const phone = user.phone_number || '—';
         if (!map[oid]) map[oid] = { name, phone, ownerId: oid, properties: [] };
 
         const cat = (p.property_category || p.property_type || '').toLowerCase().trim();
