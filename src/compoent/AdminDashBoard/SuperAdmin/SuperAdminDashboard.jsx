@@ -150,6 +150,8 @@ export default function SuperAdminDashboard() {
   const [ownersSearch, setOwnersSearch] = useState('');
   const [ownersExpanded, setOwnersExpanded] = useState(null);
   const [ownersTab, setOwnersTab] = useState('all'); // 'all' | 'nightly' | 'monthly'
+  const [ownersCity, setOwnersCity] = useState('all');
+  const [ownersCategory, setOwnersCategory] = useState('all');
   const [ldTab, setLdTab] = useState('category'); // 'category' | 'city' | 'area' | 'cross'
   const [selectedCat, setSelectedCat] = useState(null);
   const [selectedArea, setSelectedArea] = useState(null);
@@ -5132,12 +5134,24 @@ export default function SuperAdminDashboard() {
             {view === 'owners' && (() => {
               const q = ownersSearch.toLowerCase();
 
-              // Per-owner: filter properties by tab, then filter owners
+              // Build unique city / category lists from all owners' properties
+              const citySet = new Set();
+              const categorySet = new Set();
+              ownersList.forEach(o => o.properties.forEach(p => {
+                if (p.city) citySet.add(p.city.trim());
+                if (p.property_category) categorySet.add(p.property_category.trim());
+              }));
+              const cityOptions = Array.from(citySet).sort();
+              const categoryOptions = Array.from(categorySet).sort();
+
+              // Per-owner: filter properties by rental-type tab, city, category — then filter owners
               const ownersWithFiltered = ownersList.map(o => ({
                 ...o,
-                visibleProps: ownersTab === 'all'
-                  ? o.properties
-                  : o.properties.filter(p => p._rentalType === ownersTab),
+                visibleProps: o.properties.filter(p =>
+                  (ownersTab === 'all' || p._rentalType === ownersTab) &&
+                  (ownersCity === 'all' || (p.city || '').trim() === ownersCity) &&
+                  (ownersCategory === 'all' || (p.property_category || '').trim() === ownersCategory)
+                ),
               })).filter(o =>
                 o.visibleProps.length > 0 &&
                 (!q || (o.name || '').toLowerCase().includes(q) || (o.phone || '').toLowerCase().includes(q))
@@ -5168,15 +5182,37 @@ export default function SuperAdminDashboard() {
                         placeholder="Search name / phone..."
                         style={{ padding: '8px 14px', borderRadius: 9, border: '1.5px solid #e2e8f0', fontSize: 13, width: 210, outline: 'none' }}
                       />
+                      <select
+                        value={ownersCity}
+                        onChange={e => { setOwnersCity(e.target.value); setOwnersExpanded(null); }}
+                        style={{ padding: '8px 14px', borderRadius: 9, border: '1.5px solid #e2e8f0', fontSize: 13, outline: 'none', background: '#fff', cursor: 'pointer' }}
+                      >
+                        <option value="all">All Cities</option>
+                        {cityOptions.map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                      <select
+                        value={ownersCategory}
+                        onChange={e => { setOwnersCategory(e.target.value); setOwnersExpanded(null); }}
+                        style={{ padding: '8px 14px', borderRadius: 9, border: '1.5px solid #e2e8f0', fontSize: 13, outline: 'none', background: '#fff', cursor: 'pointer' }}
+                      >
+                        <option value="all">All Categories</option>
+                        {categoryOptions.map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
                       <button onClick={fetchOwners} style={{ padding: '8px 16px', borderRadius: 9, border: 'none', background: '#c2772b', color: '#fff', fontSize: 13, cursor: 'pointer' }}>↻ Refresh</button>
                     </div>
                   </div>
 
                   {/* Nightly / Monthly tabs */}
-                  <div style={{ display: 'flex', gap: 8, marginBottom: 18 }}>
+                  <div style={{ display: 'flex', gap: 8, marginBottom: 18, alignItems: 'center', flexWrap: 'wrap' }}>
                     <button style={tabStyle('all')}     onClick={() => { setOwnersTab('all');     setOwnersExpanded(null); }}>All</button>
                     <button style={tabStyle('nightly')} onClick={() => { setOwnersTab('nightly'); setOwnersExpanded(null); }}>🌙 Nightly</button>
                     <button style={tabStyle('monthly')} onClick={() => { setOwnersTab('monthly'); setOwnersExpanded(null); }}>📅 Monthly</button>
+                    {(ownersCity !== 'all' || ownersCategory !== 'all' || ownersSearch) && (
+                      <button
+                        onClick={() => { setOwnersCity('all'); setOwnersCategory('all'); setOwnersSearch(''); setOwnersExpanded(null); }}
+                        style={{ padding: '8px 14px', borderRadius: 22, fontSize: 13, cursor: 'pointer', border: '1.5px solid #e2e8f0', background: '#fff', color: '#64748b' }}
+                      >✕ Clear filters</button>
+                    )}
                   </div>
 
                   {/* Stats */}
