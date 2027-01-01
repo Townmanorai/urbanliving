@@ -274,6 +274,17 @@ const COUPONS = {
   OVIKA500: { amount: 500, propertyIds: [77, 78, 79, 80, 81] },
   OVIKA200: { amount: 200, propertyIds: [77] },
 };
+const SIGNATURE_NIGHTLY_IDS = [77, 78, 79, 80, 81];
+const SIGNATURE_MIN_NIGHTS = 2;
+const MIN_NIGHTS_MESSAGE = `Minimum ${SIGNATURE_MIN_NIGHTS} nights booking is required for Signature Stays. Please select a later check-out date.`;
+const countNights = (start, end) => (start && end) ? Math.round((new Date(end) - new Date(start)) / (1000 * 60 * 60 * 24)) : 0;
+// Signature Stays nightly bookings need at least 2 nights; everything else keeps a 1-night minimum.
+const getMinNights = (property, pricingMode) => {
+  if (!property || pricingMode === 'monthly') return 1;
+  const name = property.property_name?.toLowerCase() || '';
+  const isSignature = SIGNATURE_NIGHTLY_IDS.includes(Number(property.id)) || name.includes('signature') || name.includes('ovika');
+  return isSignature ? SIGNATURE_MIN_NIGHTS : 1;
+};
 const BLOCKED_DATES_API = import.meta.env.DEV
   ? 'http://localhost:3030/api/ovika/blocked-dates'
   : 'https://domiva.in/api/ovika/blocked-dates';
@@ -1473,7 +1484,7 @@ const PhotoGallerySlider = ({ property, onClose }) => {
 };
 
 // ─── CALENDAR ────────────────────────────────────────────────────────────────
-const Calendar = ({ selectedDates, onDateSelect, minDate = new Date(), disabledDateSet = new Set(), onInvalidRange, currentMonth, setCurrentMonth }) => {
+const Calendar = ({ selectedDates, onDateSelect, minDate = new Date(), disabledDateSet = new Set(), onInvalidRange, currentMonth, setCurrentMonth, minNights = 1 }) => {
   const [checkInDate, setCheckInDate] = useState(selectedDates.checkInDate ? new Date(selectedDates.checkInDate) : null);
   const [checkOutDate, setCheckOutDate] = useState(selectedDates.checkOutDate ? new Date(selectedDates.checkOutDate) : null);
   const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -1520,7 +1531,11 @@ const Calendar = ({ selectedDates, onDateSelect, minDate = new Date(), disabledD
     };
     if (!checkInDate || (checkInDate && checkOutDate)) {
       setCheckInDate(date); setCheckOutDate(null);
+      // Drop the previous range so an old selection can't be booked while a new one is half-picked.
+      onDateSelect({ checkInDate: toYMD(date), checkOutDate: '' });
     } else {
+      const [start, end] = date > checkInDate ? [checkInDate, date] : [date, checkInDate];
+      if (minNights > 1 && countNights(toYMD(start), toYMD(end)) < minNights) { onInvalidRange?.(MIN_NIGHTS_MESSAGE); return; }
       if (date > checkInDate) {
         if (hasBlockedDateInRange(checkInDate, date)) { onInvalidRange?.('Selected range includes unavailable dates.'); return; }
         setCheckOutDate(date);
@@ -1778,6 +1793,8 @@ const PropertyDetailPage = () => {
   if (token) {
     try { username = jwtDecode(token).username; } catch {}
   }
+  // Login saves the user in localStorage (AuthContext); the jwttoken cookie is usually absent on this domain.
+  username = user?.username || username || '';
 
   const steps = ['Property', 'Terms', 'Dates & Pricing', 'Verification', 'Photo Upload', 'Payment'];
 
@@ -1952,12 +1969,13 @@ const PropertyDetailPage = () => {
   useEffect(() => {
     const isNightlyOffer = [77, 78, 79, 80, 81].includes(Number(property?.id));
     const isSignatureProperty = Number(property?.id) === 77;
-    const baseReady = formData.checkInDate && formData.checkOutDate && pricing.total > 0;
+    const meetsMinNights = countNights(formData.checkInDate, formData.checkOutDate) >= getMinNights(property, pricingMode);
+    const baseReady = formData.checkInDate && formData.checkOutDate && meetsMinNights && pricing.total > 0;
     const verificationReady = isNightlyOffer
       ? ((formData.aadhaarVerified || formData.passportVerified) && govIdStatus === 'valid')
       : true;
     setIsPayNowEnabled(!!(baseReady && verificationReady));
-  }, [formData, pricing, govIdStatus, property]);
+  }, [formData, pricing, govIdStatus, property, pricingMode]);
 
   // If user arrived here after a payment failure (came via Failure.jsx "Try Again"),
   // push a duplicate history entry so pressing Back stays on this page instead of going to PayU gateway.
@@ -2123,6 +2141,7 @@ const PropertyDetailPage = () => {
   };
 
   const sendAvailabilityRequest = async ({ checkInDate, checkOutDate }) => {
+    if (countNights(checkInDate, checkOutDate) < getMinNights(property, pricingMode)) { showAlert(MIN_NIGHTS_MESSAGE); return; }
     try {
       setOwnerApprovalStatus('pending');
       const { data } = await axios.post('https://www.domiva.in/api/booking-request', {
@@ -2154,6 +2173,8 @@ const PropertyDetailPage = () => {
       }
     }
     if (step === 3 && pricingMode === 'monthly' && monthlyDuration >= 12) { showAlert('Stays longer than 11 months require a rental agreement. Please contact us at +91 9310292309 to proceed.'); return; }
+    const minNights = getMinNights(property, pricingMode);
+    if (step === 3 && minNights > 1 && countNights(formData.checkInDate, formData.checkOutDate) < minNights) { showAlert(MIN_NIGHTS_MESSAGE); return; }
     if (step === 3 && (!formData.checkInDate || !formData.checkOutDate)) return;
     if (step === 3 && bookingType === 1 && pricingMode !== 'monthly' && ownerApprovalStatus !== 'accepted') { showAlert('Please wait for owner approval.'); return; }
     if (step === 2 && !formData.termsAgreed) return;
@@ -2381,7 +2402,7 @@ const PropertyDetailPage = () => {
       let finalUsername = userLocal.username || username || 'guest';
       if (username) {
         try {
-          const userRes = await fetch(`https://www.domiva.in/api/user/${username}`);
+          const userRes = await fetch(`https://www.domiva.in/api/user/${encodeURIComponent(username)}`);
           if (userRes.ok) { const ud = await userRes.json(); userEmail = ud.email || userEmail; userPhone = mobileNumber || ud.phone || userPhone; }
         } catch {}
       }
@@ -2457,14 +2478,21 @@ const PropertyDetailPage = () => {
       localStorage.setItem('paymentSubtotal', (pricing.subtotal || 0).toFixed(2));
       localStorage.setItem('paymentGst', (pricing.gst || 0).toFixed(2));
       localStorage.setItem('paymentDiscount', (pricing.discount || 0).toFixed(2));
-      const userResponse = await fetch(`https://www.domiva.in/api/user/${username}`);
-      if (!userResponse.ok) throw new Error('Failed to fetch user data');
-      const userData = await userResponse.json();
+      // Profile lookup only enriches the payer details; if it fails, pay with the logged-in user's own details.
+      let userData = user || {};
+      if (username) {
+        try {
+          const userResponse = await fetch(`https://www.domiva.in/api/user/${encodeURIComponent(username)}`);
+          if (userResponse.ok) userData = { ...userData, ...(await userResponse.json()) };
+        } catch (e) {
+          console.warn('User profile lookup failed, using logged-in user details:', e);
+        }
+      }
       const txnid = 'OID' + Date.now();
       const response = await axios.post('https://www.domiva.in/api/payu/payment', {
         key: 'UvTrjC', txnid, amount: pricing.total.toFixed(2), productinfo: 'Room Booking',
         firstname: userData.name || username || 'Guest', email: userData.email || 'guest@domiva.in',
-        phone: userData.phone || mobileNumber || '',
+        phone: userData.phone || userData.phone_number || mobileNumber || '',
         surl: `https://www.domiva.in/api/boster/payu/success?redirectUrl=https://ovikaliving.com/success`,
         furl: `https://www.domiva.in/api/boster/payu/failure?redirectUrl=https://ovikaliving.com/failure`,
         udf1: String(bookingIdParam), service_provider: 'payu_paisa'
@@ -3212,7 +3240,10 @@ const PropertyDetailPage = () => {
                               ⏳ Request sent. Waiting for owner approval.
                             </div>
                           )}
-                          <Calendar selectedDates={{ checkInDate: formData.checkInDate, checkOutDate: formData.checkOutDate }} currentMonth={calendarViewMonth} setCurrentMonth={setCalendarViewMonth} onDateSelect={(dates) => setFormData({ ...formData, ...dates })} minDate={new Date()} disabledDateSet={disabledDateSet} onInvalidRange={showAlert} />
+                          {getMinNights(property, pricingMode) > 1 && (
+                            <p style={{ marginBottom: '0.75rem', fontSize: '0.85rem', color: '#92400e' }}>Minimum stay: {SIGNATURE_MIN_NIGHTS} nights</p>
+                          )}
+                          <Calendar minNights={getMinNights(property, pricingMode)} selectedDates={{ checkInDate: formData.checkInDate, checkOutDate: formData.checkOutDate }} currentMonth={calendarViewMonth} setCurrentMonth={setCalendarViewMonth} onDateSelect={(dates) => setFormData({ ...formData, ...dates })} minDate={new Date()} disabledDateSet={disabledDateSet} onInvalidRange={showAlert} />
                         </>
                       )}
                     </div>
