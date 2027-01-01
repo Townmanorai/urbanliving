@@ -4,6 +4,7 @@ import { Helmet } from 'react-helmet';
 import "./pg-listing-form.css";
 import { AuthContext } from "../Login/AuthContext";
 import { useStepBackNav } from "../../utils/useStepBackNav";
+import { ownerAuthHeaders, ownerAuthMessage } from "../../utils/ownerAuth";
 import { useParams, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { 
@@ -664,7 +665,7 @@ const PGUpdateForm = ({ propId: passedId, onComplete }) => {
       console.log("Submitting payload:", idStr, payload);
 
       const res = await axios.put(`https://www.domiva.in/api/ovika/properties/${idStr}`, payload, {
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...ownerAuthHeaders() },
         withCredentials: true
       });
 
@@ -678,7 +679,7 @@ const PGUpdateForm = ({ propId: passedId, onComplete }) => {
     } catch (err) {
       console.error("Update Error:", err);
       const serverMsg = err.response?.data?.error || err.response?.data?.message || err.message;
-      alert(`Error updating property: ${serverMsg}`);
+      alert(`Error updating property: ${ownerAuthMessage(err.response?.status, serverMsg)}`);
     } finally {
       setIsSubmitting(false);
     }

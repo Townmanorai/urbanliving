@@ -161,7 +161,9 @@ export default function AuthPage() {
         setSubmitting(false);
         return;
       }
-      const userObj = extractUserFromResponse(data) || data;
+      const found = extractUserFromResponse(data) || data;
+      // keep the login token with the user: editing a property needs it
+      const userObj = data?.token && found && typeof found === "object" ? { ...found, token: data.token } : found;
       try {
         await login(userObj);
       } catch (err) {

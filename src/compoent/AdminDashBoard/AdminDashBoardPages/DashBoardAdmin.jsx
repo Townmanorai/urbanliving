@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { Helmet } from "react-helmet";
 import styles from "./Dashboard.module.css";
 import { AuthContext } from "../../Login/AuthContext";
+import { ownerAuthHeaders, ownerAuthMessage } from "../../../utils/ownerAuth";
 import { Home, Plus, Loader, Moon, Calendar, Building } from "lucide-react";
 import PGUpdateForm from "../../ovikalistingform/PGUpdateForm";
 import Tmx9PropertyForm from "../../ovikalistingform/Tmx9PropertyForm";
@@ -520,9 +521,9 @@ export default function DashBoardAdmin() {
               : prop._isApartment
                 ? `https://www.domiva.in/api/ovika/apartments/${prop._apartmentId}`
                 : `https://www.domiva.in/api/ovika/properties/${id}`;
-            await axios.delete(deleteUrl);
+            await axios.delete(deleteUrl, { headers: ownerAuthHeaders() });
             setProperties(prev => prev.filter(p => (p.id || p._id) !== id));
-          } catch (e) { alert("Failed to delete property"); console.error(e); }
+          } catch (e) { alert(ownerAuthMessage(e.response?.status, "Failed to delete property")); console.error(e); }
         }}
         onViewImages={() => setClassifyProperty(prop)}
       />

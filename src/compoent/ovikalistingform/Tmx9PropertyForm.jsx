@@ -5,6 +5,7 @@ import "./tmx9pf-form.css";
 import { AuthContext } from "../Login/AuthContext";
 import CityDropdown, { addressContainsCityOrState } from "./CityDropdown";
 import { useStepBackNav } from "../../utils/useStepBackNav";
+import { ownerAuthHeaders, ownerAuthMessage } from "../../utils/ownerAuth";
 import { compressImage } from "../../utils/compressImage";
 
 const API_BASE = "https://www.domiva.in/api";
@@ -826,14 +827,14 @@ const Tmx9PropertyForm = ({ propId: passedId, onComplete } = {}) => {
 
         const putRes = await fetch(`${API_BASE}/ovika/properties/${editId}`, {
           method: "PUT",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...ownerAuthHeaders() },
           credentials: "include",
           body: JSON.stringify(putPayload),
         });
         const putData = await putRes.json().catch(() => ({}));
         if (!putRes.ok) {
           console.error("Update API error", putRes.status, putData);
-          alert(`Failed to update property (${putRes.status}): ${putData.message || putData.error || "Unknown error"}`);
+          alert(`Failed to update property (${putRes.status}): ${ownerAuthMessage(putRes.status, putData.message || putData.error || "Unknown error")}`);
           setIsSubmitting(false);
           return;
         }
